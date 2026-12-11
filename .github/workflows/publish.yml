@@ -1,8 +1,15 @@
 name: Publish to NuGet
 
+# Publishes to nuget.org through Trusted Publishing (OIDC): no long-lived API key that can expire (T2247).
+# Setup (once): a Trusted Publishing policy on nuget.org for this repo + publish.yml, and the repository
+# Actions variable NUGET_USER with the nuget.org account that owns the policy.
 on:
   push:
     branches: [main]
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for NuGet Trusted Publishing
 
 jobs:
   publish:
@@ -18,8 +25,15 @@ jobs:
       - name: Build
         run: dotnet build src/Ardimedia.VsExtensions.Common/Ardimedia.VsExtensions.Common.csproj -c Release
 
+      # Exchanges the GitHub OIDC token for a short-lived nuget.org API key.
+      - name: NuGet login (Trusted Publishing)
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: ${{ vars.NUGET_USER }}
+
       - name: Push to NuGet
         run: |
           $pkg = Get-ChildItem -Path src -Recurse -Filter *.nupkg | Select-Object -First 1
           Write-Host "Pushing $($pkg.FullName)"
-          dotnet nuget push $pkg.FullName --source https://api.nuget.org/v3/index.json --api-key ${{ secrets.NUGET_API_KEY }} --skip-duplicate
+          dotnet nuget push $pkg.FullName --source https://api.nuget.org/v3/index.json --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --skip-duplicate
